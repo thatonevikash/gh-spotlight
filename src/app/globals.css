@@ -448,10 +448,10 @@ legend,
 .card-stage {
   position: relative;
   width: 100%;
-  max-width: 600px;
+  max-width: 760px;
   margin: 0 auto;
   min-height: 100px;
-  aspect-ratio: 600/320;
+  aspect-ratio: 760/580;
 }
 .card-stage > img {
   display: block;

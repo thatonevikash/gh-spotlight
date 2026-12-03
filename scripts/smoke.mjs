@@ -24,14 +24,14 @@ for (const theme of [
     );
     assert.equal(response.headers.get("content-type"), "image/png");
     assert.equal(bytes.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
-    assert.equal(bytes.readUInt32BE(16), 1200);
-    assert.equal(bytes.readUInt32BE(20), streak ? 880 : 640);
+    assert.equal(bytes.readUInt32BE(16), 1520);
+    assert.equal(bytes.readUInt32BE(20), streak ? 1400 : 1160);
     assert.equal(
       response.headers.get("cache-control"),
       "public, max-age=1800, s-maxage=3600, stale-while-revalidate=86400",
     );
     await writeFile(`artifacts/${theme}${streak ? "-streak" : ""}.png`, bytes);
-    console.log(`PASS ${theme}: 1200x${streak ? 880 : 640} PNG, ${bytes.length} bytes`);
+    console.log(`PASS ${theme}: 1520x${streak ? 1400 : 1160} PNG, ${bytes.length} bytes`);
   }
 }
 for (const suffix of [

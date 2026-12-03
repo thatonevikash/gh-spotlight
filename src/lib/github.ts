@@ -1,5 +1,6 @@
 import "server-only";
 import { calculateStreaks, type ContributionDay, type StreakStats } from "./streaks";
+import { dependencyPaths, detectFrameworks, rankFrameworks, type Framework } from "./frameworks";
 export interface Language {
   name: string;
   color: string;
@@ -19,6 +20,7 @@ export interface Profile {
   contributions: number;
   repositories: number;
   languages: Language[];
+  frameworks: Framework[];
   streaks?: StreakStats;
 }
 export class GitHubError extends Error {
@@ -30,6 +32,8 @@ export class GitHubError extends Error {
   }
 }
 interface Repository {
+  id: string;
+  nameWithOwner: string;
   stargazerCount: number;
   languages: {
     edges: { size: number; node: { name: string; color: string | null } }[];
@@ -61,7 +65,7 @@ const query = `query Spotlight($login: String!, $after: String, $from: DateTime!
  contributionsCollection(from: $from, to: $to) { contributionYears @include(if: $streak) totalCommitContributions contributionCalendar { totalContributions } }
  repositories(first: 100, after: $after, ownerAffiliations: OWNER, privacy: PUBLIC, isFork: false) {
  totalCount pageInfo { hasNextPage endCursor }
- nodes { stargazerCount languages(first: 10, orderBy: {field: SIZE, direction: DESC}) { edges { size node { name color } } } }
+ nodes { id nameWithOwner stargazerCount languages(first: 10, orderBy: {field: SIZE, direction: DESC}) { edges { size node { name color } } } }
  } } }`;
 async function graphql<T>(query: string, variables: Record<string, unknown>, token: string): Promise<T> {
   let response: Response;
@@ -110,6 +114,58 @@ async function fetchStreaks(login: string, years: number[], token: string, now: 
       days.push(...week.contributionDays.filter((day) => day.date >= from.slice(0, 10) && day.date <= to.slice(0, 10)));
   }
   return calculateStreaks(days, now);
+}
+
+async function fetchDependencyBlob(repository: string, oid: string, token: string): Promise<string> {
+  let response: Response;
+  try {
+    response = await fetch(`https://api.github.com/repos/${repository.split("/").map(encodeURIComponent).join("/")}/git/blobs/${encodeURIComponent(oid)}`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github.raw+json" },
+      signal: AbortSignal.timeout(15000),
+      redirect: "error",
+      cache: "no-store",
+    });
+  } catch {
+    throw new GitHubError("Unable to download a complete dependency file. Try again shortly.", 502);
+  }
+  if (response.status === 429 || (response.status === 403 && response.headers.get("x-ratelimit-remaining") === "0"))
+    throw new GitHubError("GitHub rate limit reached. Try again later.", 429);
+  if (!response.ok) throw new GitHubError("Unable to download a complete dependency file. Try again shortly.", 502);
+  try {
+    return await response.text();
+  } catch {
+    throw new GitHubError("Unable to download a complete dependency file. Try again shortly.", 502);
+  }
+}
+
+async function fetchFrameworks(repos: Repository[], token: string): Promise<Framework[]> {
+  const detected: Set<string>[] = [];
+  const fields = dependencyPaths.map((path, i) =>
+    `f${i}: object(expression: ${JSON.stringify(`HEAD:${path}`)}) { ... on Blob { text isTruncated oid } }`).join("\n");
+  // Small sequential batches bound GitHub query size and concurrent response memory.
+  for (let offset = 0; offset < repos.length; offset += 5) {
+    const batch = repos.slice(offset, offset + 5);
+    const data = await graphql<Record<string, Record<string, { text: string | null; isTruncated: boolean; oid: string } | null> | null>>(
+      `query FrameworkFiles { ${batch.map((repo, i) =>
+        `r${i}: node(id: ${JSON.stringify(repo.id)}) { ... on Repository { ${fields} } }`).join("\n")} }`, {}, token);
+    for (let i = 0; i < batch.length; i++) {
+      const repo = data[`r${i}`];
+      if (!repo) throw new GitHubError("Unable to inspect public repository dependencies.", 502);
+      const files: { path: string; text: string }[] = [];
+      for (const [index, path] of dependencyPaths.entries()) {
+        const blob = repo[`f${index}`];
+        if (!blob) continue;
+        // GraphQL truncates large lockfiles. Fetch the same immutable blob in full;
+        // parsing the shortened text would silently undercount dependencies.
+        const text = blob.isTruncated
+          ? await fetchDependencyBlob(batch[i].nameWithOwner, blob.oid, token)
+          : blob.text;
+        if (text) files.push({ path, text });
+      }
+      detected.push(detectFrameworks(files));
+    }
+  }
+  return rankFrameworks(detected);
 }
 
 export async function fetchProfile(login: string, includeStreak = false): Promise<Profile> {
@@ -185,6 +241,7 @@ export async function fetchProfile(login: string, includeStreak = false): Promis
     contributions:
       user.contributionsCollection.contributionCalendar.totalContributions,
     repositories: user.repositories.totalCount,
+    frameworks: await fetchFrameworks(repos, token),
     streaks: includeStreak
       ? await fetchStreaks(login, user.contributionsCollection.contributionYears || [], token, now)
       : undefined,
@@ -206,6 +263,13 @@ export const demoProfile: Profile = {
   followers: 3240,
   contributions: 1246,
   repositories: 32,
+  frameworks: [
+    { id: "react", name: "React", color: "#149eca", repositories: 24 },
+    { id: "nextdotjs", name: "Next.js", color: "#8b949e", repositories: 18 },
+    { id: "tailwindcss", name: "Tailwind CSS", color: "#06b6d4", repositories: 16 },
+    { id: "vite", name: "Vite", color: "#a36aff", repositories: 12 },
+    { id: "express", name: "Express", color: "#8b949e", repositories: 8 },
+  ],
   streaks: {
     total: 4954,
     firstContribution: "2023-09-30",

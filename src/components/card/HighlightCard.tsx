@@ -2,10 +2,11 @@ import type { Profile } from "@/lib/github";
 import type { CardOptions } from "@/lib/params";
 import { resolveTheme } from "@/lib/primer-themes";
 import { StreakSection } from "./StreakSection";
+import { FrameworkSection } from "./FrameworkSection";
 import { Icon } from "../Icon";
-export const CARD_WIDTH = 600;
-export const CARD_HEIGHT = 320;
-export const cardHeight = (streak: boolean) => streak ? 440 : CARD_HEIGHT;
+export const CARD_WIDTH = 760;
+export const CARD_HEIGHT = 580;
+export const cardHeight = (streak: boolean) => streak ? 700 : CARD_HEIGHT;
 export function HighlightCard({
   profile: p,
   options: o,
@@ -188,6 +189,7 @@ export function HighlightCard({
           </div>
         </div>
       )}
+      {!o.hide.split(",").includes("frameworks") && <FrameworkSection frameworks={p.frameworks} repositories={p.repositories} theme={t} />}
       {o.streak && p.streaks && <StreakSection stats={p.streaks} theme={t} />}
       <div
         style={{
