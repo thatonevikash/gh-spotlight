@@ -36,12 +36,32 @@ test("aggregates paginated repositories, languages, and avatar bytes", async () 
   const token = process.env.GITHUB_TOKEN;
   process.env.GITHUB_TOKEN = "test-token";
   let pages = 0;
+  let truncated = false;
+  let blobRequests = 0;
+  let blobStatus = 200;
+  let avatarAvailable = true;
   globalThis.fetch = async (input, init) => {
-    if (String(input).includes("avatars.githubusercontent.com"))
+    if (String(input).includes("/git/blobs/")) {
+      blobRequests++;
+      assert.equal(String(input), "https://api.github.com/repos/example/repo-1/git/blobs/file-sha");
+      assert.equal(new Headers(init?.headers).get("accept"), "application/vnd.github.raw+json");
+      return new Response('{"dependencies":{"react":"19","next":"16","vue":"3"}}', { status: blobStatus });
+    }
+    if (String(input).includes("avatars.githubusercontent.com")) {
+      if (!avatarAvailable) return new Response(null, { status: 404 });
       return new Response(new Uint8Array([1, 2, 3]), {
         headers: { "content-type": "image/png" },
       });
+    }
     const body = JSON.parse(String(init?.body));
+    if (body.query.includes("FrameworkFiles")) {
+      assert.match(body.query, /HEAD:package.json/);
+      assert.match(body.query, /HEAD:pnpm-lock.yaml/);
+      return Response.json({ data: {
+        r0: { f0: { text: truncated ? '{"dependencies":{' : '{"dependencies":{"react":"^19","react-dom":"^19","next":"16"}}', isTruncated: truncated, oid: "file-sha" }, f1: { text: '{"packages":{"node_modules/react":{}}}', isTruncated: false } },
+        r1: { f3: { text: 'react@^19:\n  version "19.0.0"', isTruncated: false } },
+      } });
+    }
     assert.equal(body.variables.after, pages === 0 ? null : "cursor");
     pages++;
     return Response.json({
@@ -64,6 +84,8 @@ test("aggregates paginated repositories, languages, and avatar bytes", async () 
             pageInfo: { hasNextPage: pages === 1, endCursor: "cursor" },
             nodes: [
               {
+                id: `repo-${pages}`,
+                nameWithOwner: `example/repo-${pages}`,
                 stargazerCount: pages,
                 languages: {
                   edges: [
@@ -87,6 +109,26 @@ test("aggregates paginated repositories, languages, and avatar bytes", async () 
     assert.equal(p.languages[0].size, 300);
     assert.equal(p.avatar, "data:image/png;base64,AQID");
     assert.equal(p.commits, 6);
+    assert.deepEqual(p.frameworks.map((f) => [f.name, f.repositories]), [["React", 2], ["Next.js", 1]]);
+    assert.equal(blobRequests, 0);
+    pages = 0;
+    truncated = true;
+    const recovered = await fetchProfile("example");
+    assert.equal(blobRequests, 1);
+    assert.deepEqual(recovered.frameworks.map((f) => [f.name, f.repositories]), [["React", 2], ["Next.js", 1], ["Vue", 1]]);
+    const { GET } = await import("../src/app/api/card/route");
+    pages = 0;
+    avatarAvailable = false;
+    const response = await GET(new Request("http://localhost/api/card?user=example"));
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("x-card-error"), null);
+    assert.equal(response.headers.get("content-type"), "image/png");
+    pages = 0;
+    blobStatus = 429;
+    await assert.rejects(fetchProfile("example"), (e: unknown) => e instanceof GitHubError && e.status === 429);
+    pages = 0;
+    blobStatus = 502;
+    await assert.rejects(fetchProfile("example"), (e: unknown) => e instanceof GitHubError && e.status === 502);
   } finally {
     globalThis.fetch = original;
     if (token === undefined) delete process.env.GITHUB_TOKEN;
@@ -150,8 +192,8 @@ test("renders PNGs and maps missing users and rate limits to image responses", a
     );
     const bytes = Buffer.from(await demo.arrayBuffer());
     assert.equal(demo.status, 200);
-    assert.equal(bytes.readUInt32BE(16), 1200);
-    assert.equal(bytes.readUInt32BE(20), 640);
+    assert.equal(bytes.readUInt32BE(16), 1520);
+    assert.equal(bytes.readUInt32BE(20), 1160);
     const { writeFile, mkdir } = await import("node:fs/promises");
     await mkdir("artifacts", { recursive: true });
     await writeFile("artifacts/light-updated.png", bytes);
@@ -230,13 +272,13 @@ test("loads all contribution years only when streaks are enabled", async () => {
 test("renders expanded streak cards in every Primer theme and visibility combination", async () => {
   const { GET } = await import("../src/app/api/card/route");
   for (const theme of themeNames) {
-    for (const hide of ["", "bio,languages"]) {
+    for (const hide of ["", "bio,languages", "frameworks", "bio,languages,frameworks"]) {
       const response = await GET(new Request(`http://localhost/api/card?user=octocat&demo=true&streak=true&theme=${theme}&hide=${hide}`));
       assert.equal(response.status, 200);
       assert.equal(response.headers.get("content-type"), "image/png");
       const bytes = Buffer.from(await response.arrayBuffer());
-      assert.equal(bytes.readUInt32BE(16), 1200);
-      assert.equal(bytes.readUInt32BE(20), 880);
+      assert.equal(bytes.readUInt32BE(16), 1520);
+      assert.equal(bytes.readUInt32BE(20), 1400);
     }
   }
 });

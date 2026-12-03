@@ -35,7 +35,7 @@ export default function Playground() {
     tab === "markdown"
       ? `![GitHub Stats](${publicUrl})`
       : tab === "html"
-        ? `<img src="${publicUrl.replaceAll("&", "&amp;")}" alt="GitHub Stats" width="600" height="${options.streak ? 440 : 320}" />`
+        ? `<img src="${publicUrl.replaceAll("&", "&amp;")}" alt="GitHub Stats" width="760" height="${options.streak ? 700 : 580}" />`
         : publicUrl;
   useEffect(() => {
     setOrigin(window.location.origin);
@@ -251,6 +251,18 @@ export default function Playground() {
                   }}
                 />
               </label>
+              <label className="toggle-row" htmlFor="frameworks">
+                Show frameworks & libraries
+                <input id="frameworks" type="checkbox" role="switch"
+                  checked={!options.hide.split(",").includes("frameworks")}
+                  onChange={(e) => {
+                    const hide = new Set(options.hide.split(",").filter(Boolean));
+                    if (e.target.checked) hide.delete("frameworks");
+                    else hide.add("frameworks");
+                    update({ hide: [...hide].join(",") });
+                  }}
+                />
+              </label>
               <div className="radius-label">
                 <label htmlFor="radius">Corner radius</label>
                 <output>{options.radius}px</output>
@@ -288,16 +300,16 @@ export default function Playground() {
                   {demo ? "Sample data" : `@${options.user}`}
                 </span>
               </div>
-              <span className="resolution">1200 × {options.streak ? 880 : 640} PNG</span>
+              <span className="resolution">1520 × {options.streak ? 1400 : 1160} PNG</span>
             </div>
             <div className="preview-canvas">
-              <div className="card-stage" aria-busy={loading} style={{ aspectRatio: options.streak ? "600 / 440" : "600 / 320" }}>
+              <div className="card-stage" aria-busy={loading} style={{ aspectRatio: options.streak ? "760 / 700" : "760 / 580" }}>
                 <img
                   key={imagePath}
                   src={imagePath}
                   alt={`${demo ? "Sample " : ""}GitHub statistics for ${options.user}`}
-                  width="600"
-                  height={options.streak ? 440 : 320}
+                  width="760"
+                  height={options.streak ? 700 : 580}
                   onLoad={() => setLoading(false)}
                   onError={() => {
                     setLoading(false);

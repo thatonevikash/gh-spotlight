@@ -24,8 +24,8 @@ export const cardSchema = z
       .refine(
         (v) =>
           v === "" ||
-          v.split(",").every((x) => ["bio", "languages"].includes(x)),
-        "hide accepts bio,languages",
+          v.split(",").every((x) => ["bio", "languages", "frameworks"].includes(x)),
+        "hide accepts bio,languages,frameworks",
       ),
     border: z
       .enum(["true", "false"])
